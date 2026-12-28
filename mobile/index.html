@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DocPet</title>
+<meta name="claude:search" content="DocPet is a livestock health helper for cattle, goats and donkeys. Farmers tick symptoms or add a photo to see possible diseases and next steps, and keep animal records.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef1e6;--card:#fff;--ink:#1d2b1f;--line:#c5cdb9;--tag:#f2c200;--red:#b3261e;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#141c15;--card:#1f2a20;--ink:#e8eee0;--line:#3d4b3d;--red:#ff8a80}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141c15;--card:#1f2a20;--ink:#e8eee0;--line:#3d4b3d;--red:#ff8a80}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 'Atkinson Hyperlegible',system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{margin:0;font-size:2rem;background:var(--tag);color:#1d2b1f;display:inline-block;padding:4px 20px;border-radius:6px 6px 24px 24px}
+h2{font-size:1.2rem}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:8px;padding:10px;max-width:100%}
+textarea,.wide{width:100%;box-sizing:border-box}
+button{cursor:pointer;font-weight:700}.go,[aria-pressed=true]{background:var(--tag);color:#1d2b1f;border-color:var(--tag)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.box{background:var(--card);border-left:6px solid var(--line);padding:10px 14px;margin:10px 0;border-radius:4px}
+.urgent{border-color:var(--red)}.urgent b{color:var(--red)}
+label.s{display:inline-flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+#out{white-space:pre-wrap}
+</style></head><body><main>
+<h1>DocPet</h1>
+<p>Health help for cattle, goats and donkeys. It suggests possibilities, not a confirmed diagnosis.</p>
+<section id="auth">
+<h2>Log in</h2>
+<p><label>Email<input type="email" id="em" class="wide" autocomplete="email"></label></p>
+<p><label>Password, at least 8 characters<input type="password" id="pw" class="wide" autocomplete="current-password"></label></p>
+<div class="row"><button class="go" id="in">Log in</button><button id="reg">Create account</button></div>
+<p id="msg" role="alert"></p>
+<p>Your account and records are saved on the DocPet server.</p>
+</section>
+<div id="app" hidden>
+<div class="row"><span id="who"></span><button id="bye">Log out</button></div>
+<div class="row" id="species"></div>
+<div class="row" id="tabs"></div>
+
+<section id="check">
+<h2>Describe animal symptoms</h2>
+<div class="row" id="signs"></div>
+<div class="row">
+<select id="age"><option>Age unknown</option><option>Young</option><option>Adult</option><option>Old</option></select>
+<select id="sex"><option>Sex unknown</option><option>Female</option><option>Female, pregnant</option><option>Female, milking</option><option>Male</option></select>
+</div>
+<textarea id="notes" rows="3" placeholder="When did it start? Eating and drinking? Others sick? Recent vaccines or treatment?"></textarea>
+<div class="row"><button class="go" id="run">Check symptoms</button></div>
+</section>
+
+<section id="photo" hidden>
+<h2>Examine a photo</h2>
+<p>Take a clear, close photo in daylight. Many internal diseases can’t be seen in photos.</p>
+<input type="file" accept="image/*" id="file" class="wide">
+<div class="row"><button class="go" id="look">Assess photo</button></div>
+</section>
+
+<section id="animals" hidden>
+<h2>My animals</h2>
+<div id="stats" class="box"></div>
+<div class="row"><input id="an" placeholder="Name or tag number"><input id="ab" placeholder="Breed, age, sex, weight"></div>
+<div class="row"><label>Next vaccination or deworming <input type="date" id="ad"></label></div>
+<button class="go" id="add">Register animal</button>
+<div id="list"></div>
+</section>
+
+<div id="result" aria-live="polite"></div>
+</div>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const SP={c:'Cattle',g:'Goat',d:'Donkey'};
+const S='Fever,Off feed,Weak,Cannot stand,Coughing,Hard breathing,Nose or eye discharge,Diarrhoea,Weight loss,Pale gums or eyes,Yellow gums or eyes,Red or dark urine,Swollen lymph nodes,Swelling,Skin lumps or scabs,Mouth sores or drooling,Lameness,Swollen belly,Ticks,Itching or hair loss,Abortion,Swollen udder or bad milk,Nervous signs or stiffness,Bleeding from openings,Sudden death,Rolling or belly pain'.split(',');
+// name, species, sign numbers, cause, spread, tests, prevention, flags z=zoonotic n=report u=urgent
+const D=[
+['East Coast Fever','c','0,1,4,5,12,18','Theileria parva (parasite)','Brown ear tick','Lymph node and blood smear','Tick control; ITM vaccination','u'],
+['Anaplasmosis','c','0,1,2,9,10,18','Anaplasma bacteria','Ticks, biting flies, dirty needles','Blood smear','Tick and fly control; clean needles','u'],
+['Babesiosis (redwater)','c','0,2,9,10,11,18','Babesia parasite','Ticks','Blood smear','Tick control','u'],
+['Trypanosomiasis (nagana)','cgd','0,2,8,9,12','Trypanosoma parasites','Tsetse and biting flies','Blood test','Fly control; vet-advised protective drugs',''],
+['Foot and mouth disease','cg','0,1,15,16','FMD virus','Contact, animals moved, contaminated items','Laboratory virus test','Vaccination; movement control','nu'],
+['Lumpy skin disease','c','0,6,12,13,14','Capripox virus','Biting insects','Skin sample test','Vaccination; insect control','n'],
+['CBPP (lung disease)','c','0,4,5,6,8','Mycoplasma mycoides','Close contact, breath','Blood and lung tests','Vaccination; no mixing with unknown herds','nu'],
+['PPR (goat plague)','g','0,1,6,7,15,4','PPR virus','Close contact','Laboratory swab test','Vaccination','nu'],
+['CCPP','g','0,4,5,6,2','Mycoplasma bacteria','Breath, close contact','Laboratory test','Vaccination; isolate new goats','nu'],
+['Goat pox','g','0,6,14,1','Capripox virus','Contact, scabs','Skin sample test','Vaccination; isolation','n'],
+['Orf','g','14,15,1','Parapox virus','Contact with scabs','Vet examination','Isolate; wear gloves','z'],
+['Heartwater','cg','0,5,22,24,18','Ehrlichia ruminantium','Bont ticks','Vet and laboratory examination','Tick control','u'],
+['Anthrax','cgd','24,23,0,13','Bacillus anthracis','Spores in soil, carcasses','Vet takes blood sample; never open the carcass','Vaccination; safe carcass disposal','znu'],
+['Rabies','cgd','22,15,3,1','Rabies virus','Bite of infected animal, often a dog','Laboratory only, after death','Vaccinate dogs and at-risk animals','znu'],
+['Brucellosis','cg','20,13','Brucella bacteria','Birth fluids, raw milk','Blood or milk test','Test animals; boil milk; vaccination','zn'],
+['Bovine tuberculosis','c','4,8,12,2','Mycobacterium bovis','Breath, raw milk','Skin test','Test and remove; boil milk','zn'],
+['Mastitis','cg','21,0,1,13','Mostly bacteria','Dirty hands, bedding, milking','Milk test','Clean milking; dry bedding',''],
+['Blackquarter','cg','0,16,13,24','Clostridium chauvoei','Spores in soil','Vet examination and lab test','Vaccination','u'],
+['Bloat','cg','17,5,25,3','Trapped rumen gas','Not contagious; lush wet forage','Vet examination','Introduce fresh forage slowly','u'],
+['Pneumonia','cgd','0,4,5,6,1','Bacteria or viruses, stress','Varies','Vet listens to lungs','Dry, airy shelter',''],
+['Worms (helminths)','cgd','8,7,9,2,17','Internal worms','Contaminated pasture','Dung examination','Planned deworming; rotate grazing',''],
+['Coccidiosis','cg','7,8,2','Coccidia parasites','Dirty, wet pens','Dung examination','Clean, dry pens',''],
+['Enterotoxaemia','g','24,7,25,22','Clostridium perfringens','Sudden rich feed','Vet and lab examination','Vaccination; change feed slowly','u'],
+['Mange','cgd','19,14','Mites','Contact','Skin scraping','Isolate and treat contacts','z'],
+['Foot rot','cg','16,13','Bacteria','Muddy ground','Foot examination','Dry standing; trim hooves',''],
+['African horse sickness','d','0,5,6,13','AHS virus (donkeys are often mildly ill)','Biting midges','Blood test','Vaccination; midge control','n'],
+['Tetanus','d','22,1,3','Clostridium tetani toxin','Dirty wounds','Vet examination','Vaccination; clean wounds','u'],
+['Strangles','d','0,6,12,13,4','Streptococcus equi','Contact, shared water','Swab test','Isolate; do not share buckets',''],
+['Equine influenza','d','0,4,6,1','Influenza virus','Coughing, contact','Swab test','Vaccination; rest',''],
+['Colic','d','25,17,1,3','Gut pain: blockage, gas and others','Not contagious','Vet examination','Constant water; regular feeding; deworm','u'],
+['Laminitis','d','16,3','Inflamed hoof tissue','Not contagious','Hoof examination','Avoid rich feed and overwork','u']];
+const RED=[3,5,17,22,23,24];
+const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))||f}catch{return f}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+let herd=[],me='',sp='c',tab='check',last='';
+let token='';
+async function api(path,opt={}){
+ const h={...(token&&{Authorization:'Bearer '+token}),...(typeof opt.body==='string'&&{'Content-Type':'application/json'})};
+ const r=await fetch('/api/'+path,{...opt,headers:h}),j=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Something went wrong.');
+ return j;
+}
+let queue=Promise.resolve();
+const save=()=>{const body=JSON.stringify(herd),t=token;queue=queue.then(()=>t===token&&api('herd',{method:'PUT',body})).catch(e=>alert('Not saved: '+e.message))};
+const el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x||'';if(c)e.className=c;return e};
+function buttons(id,o,cur,fn){$(id).replaceChildren(...Object.entries(o).map(([k,v])=>{const b=el('button',v);b.setAttribute('aria-pressed',k===cur);b.onclick=()=>fn(k);return b}))}
+function draw(){
+ buttons('species',SP,sp,k=>{sp=k;$('result').replaceChildren();draw()});
+ buttons('tabs',{check:'Symptoms',photo:'Camera',animals:'My animals'},tab,k=>{tab=k;$('result').replaceChildren();draw()});
+ ['check','photo','animals'].forEach(t=>$(t).hidden=t!==tab);
+ const today=new Date().toLocaleDateString('en-CA');
+ $('stats').textContent=`Animals: ${herd.length}. With assessments: ${herd.filter(a=>a.h.length).length}. Urgent: ${herd.filter(a=>a.u).length}. Vaccination or deworming due: ${herd.filter(a=>a.d&&a.d<=today).length}.`;
+ $('list').replaceChildren(...herd.map((a,i)=>{const b=el('div','','box'+(a.u?' urgent':''));b.append(el('b',`${a.n} (${SP[a.s]})`),el('div',`${a.i}${a.d?'. Next care: '+a.d:''}`),...a.h.map(h=>el('div',h)));
+  const r=el('div','','row'),s=el('button','Save last result here'),x=el('button','Remove');
+  s.onclick=()=>{if(!last)return alertBox(b,'Run a check first.');if(last.s!==a.s)return alertBox(b,'The last result is for another species.');a.h.push(last.t);a.u=last.u;save();draw()};
+  x.onclick=()=>{if(x.textContent==='Remove'){x.textContent='Tap again to remove';return}herd.splice(i,1);save();draw()};
+  r.append(s,x);b.append(r);return b}));
+}
+const alertBox=(p,t)=>p.append(el('div',t));
+$('signs').replaceChildren(...S.map((s,i)=>{const l=el('label','','s'),c=document.createElement('input');c.type='checkbox';c.value=i;l.append(c,s);return l}));
+const emergency=()=>el('div','Urgent: call a vet or the District Veterinary Officer now. Separate the animal if safe, stop animals moving on or off the farm, and do not eat or sell its meat or milk. Do not open a carcass.','box urgent');
+$('run').onclick=()=>{
+ const pick=[...document.querySelectorAll('#signs :checked')].map(c=>+c.value),out=$('result');
+ out.replaceChildren();
+ if(!pick.length){out.append(el('div','Tick at least one symptom.','box'));return}
+ const m=D.filter(d=>d[1].includes(sp)).map(d=>{const k=d[2].split(',').map(Number),hit=pick.filter(p=>k.includes(p));return{d,k,hit,score:hit.length/Math.sqrt(k.length*pick.length)}}).filter(x=>x.hit.length).sort((a,b)=>b.score-a.score).slice(0,4);
+ const urgent=pick.some(p=>RED.includes(p))||!!(m[0]&&m[0].d[7].includes('u'));
+ if(urgent)out.append(emergency());
+ out.append(el('h2',m.length?'Possible diseases, closest match first':'No match. Please ask a vet to examine the animal.'));
+ m.forEach(({d,k,hit,score})=>{
+  const b=el('details','','box'+(d[7].includes('u')?' urgent':''));b.open=b.matches('details')&&d===m[0].d;
+  b.append(el('summary',`${d[0]}: ${score>.65?'strong':score>.4?'partial':'weak'} symptom match`));
+  [['Matches',hit.map(i=>S[i])],['Still check for',k.filter(i=>!pick.includes(i)).map(i=>S[i])],['Does not fit',pick.filter(i=>!k.includes(i)).map(i=>S[i])],['Cause',d[3]],['Spread',d[4]],['Test needed',d[5]],['Prevention',d[6]],['Treatment','Only as directed by a vet after examination. Follow milk and meat withdrawal periods.'],['Can people catch it?',d[7].includes('z')?'Yes. Avoid bare-hand contact.':'Not usually'],['Report to authorities',d[7].includes('n')?'Yes':'Ask your vet']].forEach(([h,v])=>{const t=''+(Array.isArray(v)?v.join(', ')||'Nothing':v);const p=el('div');p.append(el('b',h+': '),t);b.append(p)});
+  out.append(b)});
+ last={s:sp,u:urgent,t:`${new Date().toLocaleDateString()}: ${m.map(x=>x.d[0]).join(', ')||'no match'} (unconfirmed)`};
+};
+$('add').onclick=()=>{const n=$('an').value.trim();if(!n)return $('an').focus();herd.push({n,s:sp,i:$('ab').value,d:$('ad').value,h:[]});$('an').value=$('ab').value='';save();draw()};
+$('look').onclick=async()=>{
+ const f=$('file').files[0],o=el('div','Looking at the photo…','box');o.id='out';$('result').replaceChildren(o);
+ if(!f){o.textContent='Choose or take a photo first.';return}
+ $('look').disabled=true;
+ try{
+  const img=await createImageBitmap(f),k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
+  c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  const fd=new FormData();fd.append('file',await new Promise(r=>c.toBlob(r,'image/jpeg',.85)),'a.jpg');
+  fd.append('species',SP[sp]);fd.append('notes',$('notes').value);
+  const s=sp,r=await api('assess',{method:'POST',body:fd});
+  o.textContent=r.text;last={s,u:false,t:`${new Date().toLocaleDateString()}: photo assessment, ${r.text.slice(0,120)}… (unconfirmed)`};
+ }catch(e){o.textContent=e.message}
+ finally{$('look').disabled=false}
+};
+draw();
+async function auth(create){
+ const say=t=>$('msg').textContent=t;say('Please wait…');
+ try{
+  token=(await api(create?'register':'login',{method:'POST',body:JSON.stringify({email:$('em').value,password:$('pw').value})})).token;
+  herd=await api('herd');me=$('em').value.trim().toLowerCase();$('pw').value='';say('');
+  $('who').textContent=me;$('auth').hidden=true;$('app').hidden=false;draw();
+ }catch(e){token='';say(e.message)}
+}
+$('in').onclick=()=>auth(false);
+$('reg').onclick=()=>auth(true);
+$('bye').onclick=()=>location.reload();
+</script></body></html>
